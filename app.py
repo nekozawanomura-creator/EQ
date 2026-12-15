@@ -103,25 +103,22 @@ def get_db_config():
 
 
 @st.cache_resource
-def get_engine():
-    cfg = get_db_config()
-    if cfg is None:
-        raise KeyError("Konfigurasi [database] belum ditemukan di Streamlit Secrets.")
+def get_engine(host: str, port: int, user: str, password: str, dbname: str):
     url = URL.create(
         drivername="postgresql+psycopg2",
-        username=cfg["user"],
-        password=cfg["password"],
-        host=cfg["host"],
-        port=int(cfg["port"]),
-        database=cfg["dbname"],
+        username=user,
+        password=password,
+        host=host,
+        port=int(port),
+        database=dbname,
         query={"sslmode": "require"},
     )
     return create_engine(url, pool_pre_ping=True)
 
 
 @st.cache_data(ttl=60)
-def load_data():
-    engine = get_engine()
+def load_data(host: str, port: int, user: str, password: str, dbname: str):
+    engine = get_engine(host, port, user, password, dbname)
     with engine.connect() as conn:
         df_clean = pd.read_sql(
             text("SELECT * FROM public.earthquakes_clean ORDER BY event_time DESC"),
@@ -225,7 +222,8 @@ with header_right:
         st.cache_data.clear()
         st.rerun()
 
-if get_db_config() is None:
+db_cfg = get_db_config()
+if db_cfg is None:
     st.error("Konfigurasi `[database]` belum ditemukan atau belum lengkap di **Streamlit Secrets**.")
     st.markdown(
         """
@@ -245,9 +243,27 @@ if get_db_config() is None:
     )
     st.stop()
 
+if "<project-ref>" in str(db_cfg["user"]) or "<" in str(db_cfg["user"]) or ">" in str(db_cfg["user"]):
+    st.error(
+        f"Nilai `user` di Streamlit Secrets masih berupa placeholder: `{db_cfg['user']}`."
+    )
+    st.info(
+        "Buka Supabase → tombol **Connect** → **Session pooler** → **View parameters**, "
+        "lalu salin nilai `user` asli Anda (contoh: `postgres.abcdefghijklmnopqrst`, **tanpa** tanda `<` dan `>`) "
+        "ke **Streamlit Cloud → Manage app → Settings → Secrets**, lalu klik **Save**."
+    )
+    st.stop()
+
 try:
-    df_clean, df_summary, df_depth_summary, df_logs = load_data()
+    df_clean, df_summary, df_depth_summary, df_logs = load_data(
+        db_cfg["host"],
+        int(db_cfg["port"]),
+        db_cfg["user"],
+        db_cfg["password"],
+        db_cfg["dbname"],
+    )
 except Exception as exc:
+    st.cache_resource.clear()
     st.error(f"Gagal terhubung atau membaca data dari Supabase PostgreSQL: `{exc}`")
     st.info(
         "Pastikan Anda menggunakan kredensial **Session Pooler (IPv4)** Supabase, "
