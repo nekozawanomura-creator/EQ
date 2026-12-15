@@ -1,0 +1,11 @@
+# Streamlit Secrets (jangan pernah push kredensial ke GitHub!)
+.streamlit/secrets.toml
+
+# Python & environment
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.env
+.ipynb_checkpoints/
