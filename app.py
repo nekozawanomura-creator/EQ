@@ -61,9 +61,52 @@ def extract_region(place):
     return text_val
 
 
+def get_db_config():
+    """Baca kredensial database dari Streamlit Secrets ([database] atau key flat)."""
+    try:
+        secrets = st.secrets
+    except Exception:
+        return None
+
+    if "database" in secrets:
+        cfg = secrets["database"]
+        db_cfg = {
+            "host": cfg.get("host"),
+            "port": cfg.get("port", 5432),
+            "user": cfg.get("user"),
+            "password": cfg.get("password"),
+            "dbname": cfg.get("dbname") or cfg.get("database") or "postgres",
+        }
+    elif "SUPABASE_HOST" in secrets:
+        db_cfg = {
+            "host": secrets.get("SUPABASE_HOST"),
+            "port": secrets.get("SUPABASE_PORT", 5432),
+            "user": secrets.get("SUPABASE_USER"),
+            "password": secrets.get("SUPABASE_PASSWORD"),
+            "dbname": secrets.get("SUPABASE_DB", "postgres"),
+        }
+    elif "host" in secrets and "user" in secrets:
+        db_cfg = {
+            "host": secrets.get("host"),
+            "port": secrets.get("port", 5432),
+            "user": secrets.get("user"),
+            "password": secrets.get("password"),
+            "dbname": secrets.get("dbname") or secrets.get("database") or "postgres",
+        }
+    else:
+        return None
+
+    required = ("host", "user", "password", "dbname")
+    if any(not db_cfg.get(k) for k in required):
+        return None
+    return db_cfg
+
+
 @st.cache_resource
 def get_engine():
-    cfg = st.secrets["database"]
+    cfg = get_db_config()
+    if cfg is None:
+        raise KeyError("Konfigurasi [database] belum ditemukan di Streamlit Secrets.")
     url = URL.create(
         drivername="postgresql+psycopg2",
         username=cfg["user"],
@@ -182,7 +225,35 @@ with header_right:
         st.cache_data.clear()
         st.rerun()
 
-df_clean, df_summary, df_depth_summary, df_logs = load_data()
+if get_db_config() is None:
+    st.error("Konfigurasi `[database]` belum ditemukan atau belum lengkap di **Streamlit Secrets**.")
+    st.markdown(
+        """
+        **Cara memperbaiki di Streamlit Community Cloud:**
+        1. Buka menu **Manage app** (pojok kanan bawah) → klik **⋮ (Settings)** → pilih tab **Secrets**.
+        2. Tempel konfigurasi berikut dengan kredensial **Session Pooler (IPv4)** Supabase Anda, lalu klik **Save**:
+        ```toml
+        [database]
+        host = "aws-0-ap-southeast-1.pooler.supabase.com"
+        port = 5432
+        user = "postgres.<project-ref>"
+        password = "PASSWORD_DATABASE_ANDA"
+        dbname = "postgres"
+        ```
+        3. Setelah disimpan, aplikasi akan otomatis me-reload dan terhubung ke Supabase.
+        """
+    )
+    st.stop()
+
+try:
+    df_clean, df_summary, df_depth_summary, df_logs = load_data()
+except Exception as exc:
+    st.error(f"Gagal terhubung atau membaca data dari Supabase PostgreSQL: `{exc}`")
+    st.info(
+        "Pastikan Anda menggunakan kredensial **Session Pooler (IPv4)** Supabase, "
+        "`supabase_setup.sql` sudah dijalankan, dan password di Secrets sudah benar."
+    )
+    st.stop()
 
 if df_clean.empty:
     st.warning(
